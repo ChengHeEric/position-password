@@ -23,9 +23,13 @@ A deceptive login system where your **real password is a sequence of grid positi
 
 Open `index.html` in any browser. No build step, no dependencies.
 
+### Live Demo
+
+https://position-password-chengheerics-projects.vercel.app
+
 ### Deploy on Vercel
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/YOUR_USERNAME/position-password)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/ChengHeEric/position-password)
 
 Or deploy manually:
 
