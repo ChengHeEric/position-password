@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>位置密码 — 欺骗式登录</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f0f1a; color: #e0e0e0; min-height: 100vh;
+    display: flex; justify-content: center; align-items: center;
+  }
+  .container {
+    background: #1a1a2e; border-radius: 20px; padding: 36px;
+    width: 500px; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  h1 { font-size: 20px; margin-bottom: 4px; color: #fff; }
+  .sub { font-size: 13px; color: #8888aa; margin-bottom: 20px; line-height: 1.5; }
+
+  /* Setup */
+  .step-badge {
+    display: inline-block; background: #6c5ce7; color: #fff;
+    font-size: 11px; padding: 2px 10px; border-radius: 4px; margin-bottom: 8px;
+  }
+
+  .enroll-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px; margin: 12px 0;
+  }
+  .enroll-grid .cell {
+    aspect-ratio: 1; border-radius: 10px; background: #262640;
+    border: 2px solid #3a3a5c; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 700; transition: all .12s;
+    position: relative; user-select: none;
+  }
+  .enroll-grid .cell .pos { font-size: 9px; color: #444466; font-weight: 400; position: absolute; top: 3px; right: 5px; }
+  .enroll-grid .cell .char { position: absolute; bottom: 4px; font-size: 13px; color: #8888aa; }
+  .enroll-grid .cell:hover { border-color: #6c5ce7; background: #2e2e50; }
+  .enroll-grid .cell.picked { border-color: #6c5ce7; background: #2a1a5c; }
+  .enroll-grid .cell.picked .pos { color: #b8a8f8; }
+  .enroll-cell { height: 48px; border-radius: 8px; background: #1f1f38; border: 1px solid #3a3a5c; padding: 0 12px; display: flex; align-items: center; justify-content: center; font-family: monospace; color: #aaaacc; font-size: 13px; }
+  .enroll-cell.highlight { border-color: #6c5ce7; color: #fff; }
+
+  .btn {
+    background: #6c5ce7; color: #fff; border: none; border-radius: 8px;
+    padding: 10px 22px; font-size: 14px; cursor: pointer; font-weight: 600;
+    transition: background .15s;
+  }
+  .btn:hover { background: #7c6cf7; }
+  .btn:active { transform: scale(.97); }
+  .btn-secondary { background: #2a2a45; }
+  .btn-secondary:hover { background: #3a3a5c; }
+  .btn-danger { background: #e74c3c; }
+  .btn-danger:hover { background: #f06050; }
+  .btn-sm { padding: 6px 14px; font-size: 12px; }
+
+  /* Login */
+  #login { display: none; }
+  .top-bar {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;
+  }
+  .top-bar h2 { font-size: 18px; color: #fff; }
+  .session-n { font-size: 12px; color: #666688; }
+  .decoy-hint {
+    background: #1f1f38; border-radius: 8px; padding: 8px 14px;
+    font-size: 12px; color: #8888aa; margin-bottom: 16px; display: flex; justify-content: space-between;
+  }
+  .decoy-hint span { color: #aaaacc; }
+
+  /* The "password field" an onlooker sees */
+  .fake-field {
+    background: #0a0a18; border: 2px solid #2a2a45; border-radius: 10px;
+    padding: 10px 16px; margin-bottom: 12px; display: flex; align-items: center; gap: 4px;
+    min-height: 44px; font-family: "Courier New", monospace; font-size: 20px;
+    letter-spacing: 6px; position: relative; overflow: hidden;
+  }
+  .fake-field .char-slot {
+    width: 28px; height: 32px; display: flex; align-items: center; justify-content: center;
+    border-bottom: 2px solid #3a3a5c; color: #fff; transition: all .15s;
+  }
+  .fake-field .char-slot.filled { border-bottom-color: #6c5ce7; color: #b8a8f8; }
+  .fake-field .char-slot.wrong { border-bottom-color: #e74c3c; color: #e74c3c; }
+  .fake-field .placeholder { color: #333355; }
+
+  /* The "position field" — what the system actually checks */
+  .pos-field {
+    background: #15152a; border-radius: 8px; padding: 8px 14px; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 6px; font-family: "Courier New", monospace;
+    font-size: 13px;
+  }
+  .pos-field .label { color: #555577; font-size: 11px; margin-right: 4px; }
+  .pos-field .pos-slot {
+    padding: 2px 8px; border-radius: 4px; background: #1f1f38;
+    color: #6c5ce7; font-weight: 700;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px; margin-bottom: 16px;
+  }
+  .grid .cell {
+    aspect-ratio: 1; border-radius: 10px; background: #262640;
+    border: 2px solid #3a3a5c; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 700; transition: all .12s;
+    position: relative; user-select: none;
+  }
+  .grid .cell .pos-nr { position: absolute; top: 3px; right: 5px; font-size: 9px; color: #444466; font-weight: 400; }
+  .grid .cell:hover { border-color: #6c5ce7; background: #2e2e50; }
+  .grid .cell:active { transform: scale(.93); }
+  .grid .cell.pressed { border-color: #6c5ce7; background: #2a1a5c; transform: scale(.95); }
+  .grid .cell.pressed .pos-nr { color: #b8a8f8; }
+  .grid .cell.used { opacity: .25; pointer-events: none; }
+  .grid .cell.highlight-wrong { border-color: #e74c3c; background: #3a1a1a; animation: shake .3s; }
+  .grid .cell.highlight-ok { border-color: #27ae60; background: #1a3a2a; }
+
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    75% { transform: translateX(5px); }
+  }
+
+  .result-box {
+    padding: 14px 18px; border-radius: 10px; margin-bottom: 12px; display: none;
+    font-size: 14px; line-height: 1.5;
+  }
+  .result-box.show { display: block; }
+  .result-box.ok { background: #1a3a2a; border: 1px solid #27ae60; }
+  .result-box.fail { background: #3a1a1a; border: 1px solid #e74c3c; }
+  .result-box .title { font-weight: 700; font-size: 16px; margin-bottom: 2px; }
+  .result-box .detail { font-size: 12px; color: #888; margin-top: 4px; }
+
+  .actions { display: flex; gap: 8px; }
+  .actions .btn { flex: 1; }
+  .btn-see { border-color: #6c5ce7; color: #6c5ce7; background: transparent; border: 1px solid; }
+
+  /* Back */
+  .back-link { display: inline-block; margin-top: 12px; font-size: 12px; color: #555577; cursor: pointer; }
+  .back-link:hover { color: #8888aa; }
+
+  .trick-note {
+    background: linear-gradient(135deg, #2a1a5c, #1a2a4c); border: 1px solid #4a3a7c;
+    border-radius: 10px; padding: 12px 16px; margin: 16px 0; font-size: 13px; line-height: 1.6;
+  }
+  .trick-note strong { color: #b8a8f8; }
+
+  /* Setup decoy input */
+  .decoy-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .decoy-row input {
+    flex: 1; background: #262640; border: 1px solid #3a3a5c; border-radius: 8px;
+    padding: 10px 14px; font-size: 14px; color: #fff; outline: none;
+  }
+  .decoy-row input:focus { border-color: #6c5ce7; }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <!-- ======================== SETUP / ENROLLMENT ======================== -->
+  <div id="setup">
+    <h1>🎭 位置密码 · 欺骗式登录</h1>
+    <div class="sub">你的真实密码是 <strong style="color:#b8a8f8;">点击的物理位置顺序</strong>，屏幕上显示的字符只是给偷窥者看的假象。</div>
+
+    <div class="trick-note">
+      <strong>💡 误导原理：</strong>你告诉别人你的密码是 <code style="color:#ffd700;">"A3bZ"</code>，
+      但实际你的密码是<strong>每次点击的格子位置</strong>（比如第 5→12→3→18 格）。
+      别人看到你点击时，字符出现在输入框，他们以为那是密码——但下次位置打乱，他们用同样的字符就进不去了。而你依然点同样的位置。<br>
+      <span style="color:#666688;font-size:12px;">你甚至可以公开演示你的"密码"，别人永远学不会。</span>
+    </div>
+
+    <!-- Step 1: Set decoy -->
+    <div id="stepDecoy">
+      <div class="step-badge">步骤 1/2</div>
+      <label style="font-size:14px;color:#aaaacc;">设置你的公开密码（给别人看的幌子）</label>
+      <div class="decoy-row">
+        <input type="text" id="decoyInput" placeholder="例如: A3bZ" maxlength="20" autocomplete="off">
+        <button class="btn" id="decoyNextBtn">下一步</button>
+      </div>
+      <div style="font-size:12px;color:#555577;margin-top:6px;">字母 + 数字，最少 2 位</div>
+    </div>
+
+    <!-- Step 2: Enroll positions -->
+    <div id="stepEnroll" style="display:none">
+      <div class="step-badge">步骤 2/2</div>
+      <label style="font-size:14px;color:#aaaacc;">
+        你的公开密码幌子是 <strong style="color:#ffd700;font-family:monospace;" id="showDecoy2"></strong><br>
+        <span style="font-size:12px;color:#666688;">现在<strong>在键盘上点击位置来登记你的真实密码</strong>（同一个位置可以重复点击，如 1→1→2→2）。</span>
+      </label>
+
+      <div style="display:flex;gap:10px;align-items:center;margin:10px 0;">
+        <span style="font-size:13px;color:#8888aa;">已选位置：</span>
+        <span id="enrollSeq" style="font-family:monospace;color:#6c5ce7;font-weight:700;font-size:15px;flex:1;"></span>
+        <button class="btn btn-secondary btn-sm" id="undoBtn" style="display:none;padding:4px 10px;">⌫ 撤销</button>
+      </div>
+
+      <div class="enroll-grid" id="enrollGrid"></div>
+
+      <div style="margin-top:8px;display:flex;gap:8px;">
+        <button class="btn btn-secondary btn-sm" id="resetEnrollBtn">↺ 重新登记</button>
+        <button class="btn" id="saveEnrollBtn" style="display:none;">✅ 完成登记（4 位）</button>
+      </div>
+    </div>
+
+    <!-- Step 3: Confirm -->
+    <div id="stepConfirm" style="display:none">
+      <div class="step-badge">✅ 登记完成</div>
+      <div style="font-size:14px;color:#aaaacc;margin-bottom:8px;">
+        你的公开密码：<strong style="color:#ffd700;font-family:monospace;" id="showDecoy3"></strong>
+      </div>
+      <div style="font-size:14px;color:#aaaacc;margin-bottom:16px;">
+        你的真实密码（位置序列）：<strong style="color:#6c5ce7;font-family:monospace;" id="showPos3"></strong>
+      </div>
+      <div style="font-size:12px;color:#666688;margin-bottom:16px;">
+        别人以为你输入的是字符，其实你每次都是按位置点击——键盘打乱后字符位置全变，但位置不变。<br>
+        <strong style="color:#8888aa;">记住这组位置数字，这就是你的真正密码。</strong>
+      </div>
+      <button class="btn" id="startLoginBtn">🚀 开始登录演示</button>
+    </div>
+  </div>
+
+  <!-- ======================== LOGIN ======================== -->
+  <div id="login">
+    <div class="top-bar">
+      <h2>🔐 登录</h2>
+      <span class="session-n" id="sessionLabel">第 1 次登录</span>
+    </div>
+
+    <div class="decoy-hint">
+      <span>公开密码：<strong id="decoyDisplay" style="color:#ffd700;font-family:monospace;"></strong></span>
+      <span>真实密码（位置）：<strong id="realPosDisplay" style="color:#6c5ce7;font-family:monospace;"></strong></span>
+    </div>
+
+    <!-- What the onlooker sees -->
+    <div style="font-size:11px;color:#444466;margin-bottom:4px;">👁️ 旁观者看到的输入框（以为你在输字符）</div>
+    <div class="fake-field" id="fakeField"></div>
+
+    <!-- What's actually happening -->
+    <div class="pos-field">
+      <span class="label">🔑 实际点击的位置：</span>
+      <span id="posSeqDisplay"></span>
+    </div>
+
+    <div class="grid" id="loginGrid"></div>
+
+    <div class="result-box" id="resultBox">
+      <div class="title" id="resultTitle"></div>
+      <div class="detail" id="resultDetail"></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-secondary" id="retryBtn">↻ 重新登录</button>
+      <button class="btn btn-secondary" id="backToSetupBtn">← 返回设置</button>
+      <button class="btn btn-see" id="peekBtn">👁 看看这次布局</button>
+    </div>
+
+    <!-- Peek panel -->
+    <div id="peekPanel" style="display:none;margin-top:12px;background:#15152a;border-radius:8px;padding:12px;font-size:12px;color:#8888aa;line-height:1.6;">
+      <strong style="color:#b8a8f8;">🔍 本次键盘布局（演示用）：</strong><br>
+      <span style="font-family:monospace;" id="peekContent"></span>
+      <div style="margin-top:8px;font-size:11px;color:#666688;">
+        注意：每个格子里的字符每轮都会随机打乱。你的密码是<strong style="color:#6c5ce7;">位置序号</strong>，不是字符。
+      </div>
+    </div>
+
+    <div style="margin-top:16px;padding:10px 14px;background:#1a1a30;border-radius:8px;font-size:12px;color:#555577;line-height:1.5;">
+      💡 <strong style="color:#8888aa;">误导技巧：</strong>每次登录前，你可以大声说"看好了，我的密码是 XXX"，
+      然后点击你的位置——旁观者看到输入框出现字符，以为你输的就是 XXX。
+      等他们自己试的时候，键盘打乱了，字符位置全变，永远猜不到。
+    </div>
+  </div>
+</div>
+
+<script>
+const POOL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const COLS = 5;
+const ROWS = 4;
+const GRID_SIZE = COLS * ROWS;
+
+// State
+let decoyChars = [];        // decoy password characters, e.g. ['A','3','b','Z']
+let positionPassword = [];  // REAL password: sequence of grid indices (0-based)
+let currentGrid = [];       // current grid layout: [{ char }]
+let enteredPositions = [];  // positions clicked this session
+let enteredChars = [];      // chars displayed (for the fake field)
+let active = false;
+let loginCount = 0;
+
+// Setup steps
+const $stepDecoy = document.getElementById('stepDecoy');
+const $stepEnroll = document.getElementById('stepEnroll');
+const $stepConfirm = document.getElementById('stepConfirm');
+const $decoyInput = document.getElementById('decoyInput');
+const $decoyNextBtn = document.getElementById('decoyNextBtn');
+const $enrollGrid = document.getElementById('enrollGrid');
+const $enrollSeq = document.getElementById('enrollSeq');
+const $resetEnrollBtn = document.getElementById('resetEnrollBtn');
+const $saveEnrollBtn = document.getElementById('saveEnrollBtn');
+const $showDecoy2 = document.getElementById('showDecoy2');
+const $showDecoy3 = document.getElementById('showDecoy3');
+const $showPos3 = document.getElementById('showPos3');
+const $startLoginBtn = document.getElementById('startLoginBtn');
+
+// Login
+const $login = document.getElementById('login');
+const $setup = document.getElementById('setup');
+const $loginGrid = document.getElementById('loginGrid');
+const $fakeField = document.getElementById('fakeField');
+const $posSeqDisplay = document.getElementById('posSeqDisplay');
+const $resultBox = document.getElementById('resultBox');
+const $resultTitle = document.getElementById('resultTitle');
+const $resultDetail = document.getElementById('resultDetail');
+const $retryBtn = document.getElementById('retryBtn');
+const $backToSetupBtn = document.getElementById('backToSetupBtn');
+const $decoyDisplay = document.getElementById('decoyDisplay');
+const $realPosDisplay = document.getElementById('realPosDisplay');
+const $sessionLabel = document.getElementById('sessionLabel');
+const $peekBtn = document.getElementById('peekBtn');
+const $peekPanel = document.getElementById('peekPanel');
+const $peekContent = document.getElementById('peekContent');
+
+// ========== UTILITY ==========
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function randChar() {
+  return POOL[Math.floor(Math.random() * POOL.length)];
+}
+
+// ========== STEP 1 → 2: Setup decoy password and start enrollment ==========
+$decoyNextBtn.addEventListener('click', () => {
+  const raw = $decoyInput.value.trim();
+  if (!raw || raw.length < 2) return alert('至少输入 2 位字符');
+  if (!/^[a-zA-Z0-9]+$/.test(raw)) return alert('只能包含字母和数字');
+  decoyChars = raw.toUpperCase().split('');
+
+  // Show step 2
+  $stepDecoy.style.display = 'none';
+  $stepEnroll.style.display = 'block';
+  $showDecoy2.textContent = raw.toUpperCase();
+  initEnrollGrid();
+});
+
+function initEnrollGrid() {
+  const chars = [...decoyChars];
+  while (chars.length < GRID_SIZE) chars.push(randChar());
+  const selected = chars.slice(0, GRID_SIZE);
+  shuffle(selected);
+  currentGrid = selected.map(ch => ({ char: ch }));
+
+  renderEnrollGrid();
+  positionPassword = [];
+  $enrollSeq.textContent = '';
+  $saveEnrollBtn.style.display = 'none';
+  document.getElementById('undoBtn').style.display = 'none';
+}
+
+function renderEnrollGrid() {
+  $enrollGrid.innerHTML = '';
+  currentGrid.forEach((cell, idx) => {
+    const div = document.createElement('div');
+    div.className = 'cell';
+    div.innerHTML = `${cell.char}<span class="pos">#${idx + 1}</span>`;
+    div.addEventListener('click', () => onEnrollClick(idx));
+    $enrollGrid.appendChild(div);
+  });
+}
+
+function onEnrollClick(idx) {
+  positionPassword.push(idx);
+  updateEnrollUI();
+}
+
+function updateEnrollUI() {
+  $enrollSeq.textContent = positionPassword.map(p => `#${p + 1}`).join(' → ');
+  const len = positionPassword.length;
+  const done = len >= 2;
+  $saveEnrollBtn.style.display = done ? 'inline-block' : 'none';
+  $saveEnrollBtn.textContent = `✅ 完成登记（${len} 位）`;
+  document.getElementById('undoBtn').style.display = len > 0 ? 'inline-block' : 'none';
+}
+
+$resetEnrollBtn.addEventListener('click', initEnrollGrid);
+
+document.getElementById('undoBtn').addEventListener('click', () => {
+  positionPassword.pop();
+  updateEnrollUI();
+});
+
+$saveEnrollBtn.addEventListener('click', () => {
+  // Confirm: show step 3
+  $stepEnroll.style.display = 'none';
+  $stepConfirm.style.display = 'block';
+  $showDecoy3.textContent = decoyChars.join('');
+  $showPos3.textContent = positionPassword.map(p => `#${p + 1}`).join(' → ');
+});
+
+$startLoginBtn.addEventListener('click', () => {
+  $setup.style.display = 'none';
+  $login.style.display = 'block';
+  $decoyDisplay.textContent = decoyChars.join('');
+  $realPosDisplay.textContent = positionPassword.map(p => `#${p + 1}`).join(' → ');
+  loginCount = 0;
+  startLogin();
+});
+
+// ========== LOGIN ==========
+function startLogin() {
+  enteredPositions = [];
+  enteredChars = [];
+  active = true;
+  loginCount++;
+  $sessionLabel.textContent = `第 ${loginCount} 次登录`;
+  $peekPanel.style.display = 'none';
+
+  // Build random grid
+  const chars = [];
+  while (chars.length < GRID_SIZE) chars.push(randChar());
+  currentGrid = chars.map(ch => ({ char: ch }));
+
+  // Reset UI
+  $resultBox.classList.remove('show', 'ok', 'fail');
+  renderLoginGrid();
+  renderFakeField();
+  updatePosDisplay();
+}
+
+function renderLoginGrid() {
+  $loginGrid.innerHTML = '';
+  currentGrid.forEach((cell, idx) => {
+    const div = document.createElement('div');
+    div.className = 'cell';
+    div.innerHTML = `${cell.char}<span class="pos-nr">${idx + 1}</span>`;
+    div.addEventListener('click', () => onLoginClick(idx));
+    $loginGrid.appendChild(div);
+  });
+}
+
+function renderFakeField() {
+  $fakeField.innerHTML = '';
+  for (let i = 0; i < positionPassword.length; i++) {
+    const slot = document.createElement('span');
+    slot.className = 'char-slot';
+    if (i < enteredChars.length) {
+      slot.textContent = enteredChars[i];
+      slot.classList.add('filled');
+    } else {
+      slot.textContent = '·';
+      slot.classList.add('placeholder');
+    }
+    $fakeField.appendChild(slot);
+  }
+}
+
+function updatePosDisplay() {
+  $posSeqDisplay.innerHTML = enteredPositions.map(p => `<span class="pos-slot">#${p + 1}</span>`).join('');
+}
+
+function onLoginClick(idx) {
+  if (!active) return;
+
+  const cell = currentGrid[idx];
+  enteredPositions.push(idx);
+  enteredChars.push(cell.char);
+
+  // Flash animation on the cell
+  const els = $loginGrid.querySelectorAll('.cell');
+  els[idx].classList.add('pressed');
+  setTimeout(() => els[idx].classList.remove('pressed'), 150);
+
+  // Update displays
+  renderFakeField();
+  updatePosDisplay();
+
+  // Check if complete
+  if (enteredPositions.length === positionPassword.length) {
+    checkLogin();
+  }
+}
+
+function checkLogin() {
+  active = false;
+  const correct = enteredPositions.every((pos, i) => pos === positionPassword[i]);
+
+  if (correct) {
+    $resultBox.className = 'result-box show ok';
+    $resultTitle.textContent = '✅ 登录成功！';
+    $resultDetail.innerHTML = `
+      系统校验了你的位置序列 <strong>${positionPassword.map(p => `#${p + 1}`).join(' → ')}</strong> 正确。<br>
+      旁观者看到的字符是 <strong style="color:#ffd700;">"${enteredChars.join('')}"</strong>——他们以为这就是密码。
+    `;
+  } else {
+    $resultBox.className = 'result-box show fail';
+    $resultTitle.textContent = '❌ 位置错误';
+    // Find where it went wrong
+    let errIdx = enteredPositions.findIndex((pos, i) => pos !== positionPassword[i]);
+    $resultDetail.innerHTML = `
+      你在第 ${errIdx + 1} 步点错了。<br>
+      期望位置 <strong style="color:#6c5ce7;">#${positionPassword[errIdx] + 1}</strong>，
+      但你点了 <strong style="color:#e74c3c;">#${enteredPositions[errIdx] + 1}</strong>。
+    `;
+  }
+}
+
+$retryBtn.addEventListener('click', () => {
+  if (loginCount === 0) loginCount = 1;
+  startLogin();
+});
+
+$backToSetupBtn.addEventListener('click', () => {
+  $login.style.display = 'none';
+  $setup.style.display = 'block';
+  // Reset to step decoy
+  $stepDecoy.style.display = 'block';
+  $stepEnroll.style.display = 'none';
+  $stepConfirm.style.display = 'none';
+});
+
+$peekBtn.addEventListener('click', () => {
+  const visible = $peekPanel.style.display !== 'none';
+  $peekPanel.style.display = visible ? 'none' : 'block';
+  if (!visible) {
+    // Build peek content
+    const lines = [];
+    for (let r = 0; r < ROWS; r++) {
+      const row = [];
+      for (let c = 0; c < COLS; c++) {
+        const idx = r * COLS + c;
+        row.push(`[${idx + 1}:${currentGrid[idx].char}]`);
+      }
+      row.push(''); // newline
+      lines.push(row.join('  '));
+    }
+    lines.push('');
+    lines.push(`你的真实密码（位置）：${positionPassword.map(p => `#${p + 1}`).join(' → ')}`);
+    lines.push(`这次这些位置的字符：${positionPassword.map(p => currentGrid[p].char).join(' → ')}`);
+    $peekContent.textContent = lines.join('\n');
+  }
+});
+
+</script>
+</body>
+</html>
